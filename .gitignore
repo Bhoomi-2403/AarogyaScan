@@ -1,0 +1,34 @@
+# Environment & secrets
+.env
+.env.local
+
+# Python cache & virtual environments
+__pycache__/
+*.pyc
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+# SQLite database files
+*.db
+*.sqlite
+*.sqlite3
+
+# Uploaded & processed prescription images
+uploads/
+uploads/*
+static/uploads/*
+!static/uploads/original/
+!static/uploads/processed/
+static/uploads/original/*
+static/uploads/processed/*
+!static/uploads/original/.gitkeep
+!static/uploads/processed/.gitkeep
+
+# IDE & OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
