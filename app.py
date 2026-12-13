@@ -1,15 +1,19 @@
 """Flask application and REST API endpoints for Aarogya Scan."""
 
+import logging
 import os
 import re
+import smtplib
 import sqlite3
 import uuid
+from email.message import EmailMessage
 from functools import wraps
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional, Tuple
 
-from flask import Flask, g, jsonify, render_template, request, session
+from flask import Flask, g, jsonify, render_template, request, session, url_for
 from flask_cors import CORS
+from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
 
@@ -20,10 +24,12 @@ from database import (
     delete_prescription,
     fetch_all_medicine_info,
     get_prescription_detail,
+    get_user_auth_by_id,
     get_user_by_email,
     get_user_by_id,
     init_db,
     list_prescriptions,
+    update_user_password,
     verify_prescription_medicines,
 )
 from services.image_service import preprocess_prescription_image
@@ -34,6 +40,62 @@ from services.ocr_service import (
 )
 
 EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+RESET_TOKEN_SALT = "aarogya-password-reset"
+logger = logging.getLogger(__name__)
+
+
+def _get_reset_serializer(flask_app: Flask) -> URLSafeTimedSerializer:
+    """Create a timed serializer signed with the active Flask SECRET_KEY."""
+    return URLSafeTimedSerializer(flask_app.config["SECRET_KEY"], salt=RESET_TOKEN_SALT)
+
+
+def _verify_reset_token(flask_app: Flask, token: str) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+    """Validate a signed password-reset token and ensure it matches the current password hash."""
+    if not token:
+        return None, "Missing password reset token."
+    serializer = _get_reset_serializer(flask_app)
+    try:
+        payload = serializer.loads(token, max_age=Config.PASSWORD_RESET_MAX_AGE)
+    except SignatureExpired:
+        return None, "This password reset link has expired. Please request a new one."
+    except BadSignature:
+        return None, "This password reset link is invalid."
+
+    user_id = payload.get("uid") if isinstance(payload, dict) else None
+    sig = payload.get("sig") if isinstance(payload, dict) else None
+    if not user_id or not sig:
+        return None, "This password reset link is invalid."
+
+    user = get_user_auth_by_id(int(user_id))
+    if not user or user["password_hash"][-12:] != sig:
+        return None, "This password reset link is invalid or has already been used."
+    return user, None
+
+
+def _is_smtp_configured() -> bool:
+    """Return True when SMTP host and credentials are configured."""
+    return bool(Config.MAIL_SERVER and Config.MAIL_USERNAME and Config.MAIL_PASSWORD)
+
+
+def _send_password_reset_email(recipient_email: str, reset_url: str) -> None:
+    """Send a password reset link using configured SMTP settings."""
+    sender = Config.MAIL_DEFAULT_SENDER or Config.MAIL_USERNAME
+    msg = EmailMessage()
+    msg["Subject"] = "Aarogya Scan — Password Reset Link"
+    msg["From"] = sender
+    msg["To"] = recipient_email
+    msg.set_content(
+        "Hello,\n\n"
+        "We received a request to reset your Aarogya Scan password.\n"
+        f"Open the link below within 1 hour to choose a new password:\n\n{reset_url}\n\n"
+        "If you did not request this, you can safely ignore this email.\n"
+    )
+
+    with smtplib.SMTP(Config.MAIL_SERVER, Config.MAIL_PORT, timeout=10) as smtp:
+        if Config.MAIL_USE_TLS:
+            smtp.starttls()
+        smtp.login(Config.MAIL_USERNAME, Config.MAIL_PASSWORD)
+        smtp.send_message(msg)
 
 
 def _allowed_file(filename: str) -> bool:
@@ -119,7 +181,16 @@ def create_app() -> Flask:
     def handle_not_found(_err):
         if request.path.startswith("/api/"):
             return _error_response("NOT_FOUND", "Requested API resource was not found.", 404)
-        return render_template("index.html", custom_logo_url=_get_custom_logo_url(app)), 404
+        return (
+            render_template(
+                "index.html",
+                custom_logo_url=_get_custom_logo_url(app),
+                reset_token="",
+                reset_token_valid=False,
+                reset_token_error="",
+            ),
+            404,
+        )
 
     @app.errorhandler(500)
     def handle_internal_error(err):
@@ -127,7 +198,24 @@ def create_app() -> Flask:
 
     @app.get("/")
     def index():
-        return render_template("index.html", custom_logo_url=_get_custom_logo_url(app))
+        return render_template(
+            "index.html",
+            custom_logo_url=_get_custom_logo_url(app),
+            reset_token="",
+            reset_token_valid=False,
+            reset_token_error="",
+        )
+
+    @app.get("/reset-password/<token>")
+    def reset_password_page(token: str):
+        user, err_msg = _verify_reset_token(app, token)
+        return render_template(
+            "index.html",
+            custom_logo_url=_get_custom_logo_url(app),
+            reset_token=token,
+            reset_token_valid=bool(user),
+            reset_token_error=err_msg or "",
+        )
 
     @app.get("/api/health")
     def health():
@@ -208,6 +296,78 @@ def create_app() -> Flask:
     def auth_logout():
         session.clear()
         return jsonify({"success": True})
+
+    @app.post("/api/auth/forgot-password")
+    def auth_forgot_password():
+        payload = request.get_json(silent=True) or {}
+        email = str(payload.get("email", "")).strip().lower()
+
+        if not EMAIL_REGEX.match(email):
+            return _error_response("INVALID_EMAIL", "Please enter a valid email address.", 400)
+
+        smtp_ready = _is_smtp_configured()
+        neutral_message = (
+            "If an account exists for that email, a password reset link has been sent."
+            if smtp_ready
+            else "If an account exists for that email, a password reset link has been prepared below for local testing."
+        )
+
+        user_record = get_user_by_email(email)
+        reset_url = None
+
+        if user_record:
+            serializer = _get_reset_serializer(app)
+            token = serializer.dumps(
+                {
+                    "uid": user_record["id"],
+                    "sig": user_record["password_hash"][-12:],
+                }
+            )
+            reset_url = url_for("reset_password_page", token=token, _external=True)
+
+            if smtp_ready:
+                try:
+                    _send_password_reset_email(user_record["email"], reset_url)
+                    reset_url = None
+                except Exception as exc:
+                    logger.warning("SMTP password reset email failed: %s", exc)
+                    return _error_response(
+                        "EMAIL_DELIVERY_FAILED",
+                        "Unable to send reset email right now. Please check SMTP configuration.",
+                        500,
+                    )
+
+        response_body: Dict[str, Any] = {
+            "success": True,
+            "smtp_configured": smtp_ready,
+            "message": neutral_message,
+        }
+        if not smtp_ready and reset_url:
+            response_body["reset_url"] = reset_url
+        return jsonify(response_body)
+
+    @app.post("/api/auth/reset-password")
+    def auth_reset_password():
+        payload = request.get_json(silent=True) or {}
+        token = str(payload.get("token", "")).strip()
+        new_password = str(payload.get("new_password", ""))
+
+        if len(new_password) < 6:
+            return _error_response("WEAK_PASSWORD", "New password must be at least 6 characters long.", 400)
+
+        user, err_msg = _verify_reset_token(app, token)
+        if not user:
+            return _error_response("INVALID_OR_EXPIRED_TOKEN", err_msg or "Invalid reset link.", 400)
+
+        new_hash = generate_password_hash(new_password)
+        update_user_password(user["id"], new_hash)
+        session.clear()
+        return jsonify(
+            {
+                "success": True,
+                "message": "Your password has been updated. Please sign in with your new password.",
+            }
+        )
 
     # ---------------- Prescription Scan & History Endpoints (User-Scoped) ----------------
 

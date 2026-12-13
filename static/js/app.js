@@ -9,6 +9,7 @@
 
   const state = {
     currentUser: null,
+    resetToken: "",
     selectedFile: null,
     prescriptionId: null,
     extractionMethod: "",
@@ -31,16 +32,28 @@
 
     authTabLogin: document.getElementById("authTabLogin"),
     authTabRegister: document.getElementById("authTabRegister"),
+    authTabsWrap: document.getElementById("authTabsWrap"),
     authErrorBox: document.getElementById("authErrorBox"),
     loginForm: document.getElementById("loginForm"),
     loginEmail: document.getElementById("loginEmail"),
     loginPassword: document.getElementById("loginPassword"),
     loginSubmitBtn: document.getElementById("loginSubmitBtn"),
+    forgotPasswordBtn: document.getElementById("forgotPasswordBtn"),
     registerForm: document.getElementById("registerForm"),
     registerName: document.getElementById("registerName"),
     registerEmail: document.getElementById("registerEmail"),
     registerPassword: document.getElementById("registerPassword"),
     registerSubmitBtn: document.getElementById("registerSubmitBtn"),
+    forgotPasswordForm: document.getElementById("forgotPasswordForm"),
+    forgotEmail: document.getElementById("forgotEmail"),
+    forgotResultBox: document.getElementById("forgotResultBox"),
+    forgotSubmitBtn: document.getElementById("forgotSubmitBtn"),
+    backToLoginBtn: document.getElementById("backToLoginBtn"),
+    resetPasswordForm: document.getElementById("resetPasswordForm"),
+    resetNewPassword: document.getElementById("resetNewPassword"),
+    resetConfirmPassword: document.getElementById("resetConfirmPassword"),
+    resetSubmitBtn: document.getElementById("resetSubmitBtn"),
+    resetBackToLoginBtn: document.getElementById("resetBackToLoginBtn"),
 
     tabNewScan: document.getElementById("tabNewScan"),
     tabHistory: document.getElementById("tabHistory"),
@@ -164,16 +177,27 @@
 
   function switchAuthMode(mode) {
     showAuthError("");
+    el.loginForm.classList.add("hidden");
+    el.registerForm.classList.add("hidden");
+    el.forgotPasswordForm.classList.add("hidden");
+    el.resetPasswordForm.classList.add("hidden");
+
     if (mode === "login") {
+      el.authTabsWrap.classList.remove("hidden");
       el.loginForm.classList.remove("hidden");
-      el.registerForm.classList.add("hidden");
       el.authTabLogin.className = "py-2 rounded-lg text-xs sm:text-sm font-semibold bg-navy text-white shadow-xs transition";
       el.authTabRegister.className = "py-2 rounded-lg text-xs sm:text-sm font-semibold text-slate-600 hover:text-navy transition";
-    } else {
-      el.loginForm.classList.add("hidden");
+    } else if (mode === "register") {
+      el.authTabsWrap.classList.remove("hidden");
       el.registerForm.classList.remove("hidden");
       el.authTabRegister.className = "py-2 rounded-lg text-xs sm:text-sm font-semibold bg-navy text-white shadow-xs transition";
       el.authTabLogin.className = "py-2 rounded-lg text-xs sm:text-sm font-semibold text-slate-600 hover:text-navy transition";
+    } else if (mode === "forgot") {
+      el.authTabsWrap.classList.add("hidden");
+      el.forgotPasswordForm.classList.remove("hidden");
+    } else if (mode === "reset") {
+      el.authTabsWrap.classList.add("hidden");
+      el.resetPasswordForm.classList.remove("hidden");
     }
   }
 
@@ -207,11 +231,98 @@
   }
 
   async function checkAuthSession() {
+    const initialToken = (el.authView.dataset.resetToken || "").trim();
+    if (initialToken) {
+      applyAuthUI(null);
+      if (el.authView.dataset.resetValid === "true") {
+        state.resetToken = initialToken;
+        switchAuthMode("reset");
+      } else {
+        switchAuthMode("forgot");
+        showAuthError(el.authView.dataset.resetError || "Invalid or expired password reset link.");
+      }
+      return;
+    }
+
     try {
       const res = await apiFetch("/api/auth/me");
       applyAuthUI(res.authenticated ? res.user : null);
     } catch {
       applyAuthUI(null);
+    }
+  }
+
+  async function handleForgotSubmit(evt) {
+    evt.preventDefault();
+    showAuthError("");
+    el.forgotResultBox.classList.add("hidden");
+    el.forgotResultBox.innerHTML = "";
+    el.forgotSubmitBtn.disabled = true;
+
+    try {
+      const res = await apiFetch("/api/auth/forgot-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: el.forgotEmail.value.trim() }),
+      });
+
+      let html = `<p>${escapeHtml(res.message)}</p>`;
+      if (res.reset_url) {
+        html += `
+          <div class="pt-1 border-t border-teal-200/70">
+            <p class="font-semibold mb-1">Local/Demo Reset Link (SMTP not configured):</p>
+            <a href="${escapeHtml(res.reset_url)}" class="font-semibold text-[#0F766E] underline break-all">
+              ${escapeHtml(res.reset_url)}
+            </a>
+          </div>
+        `;
+      }
+      el.forgotResultBox.innerHTML = html;
+      el.forgotResultBox.classList.remove("hidden");
+    } catch (err) {
+      showAuthError(err.message || "Unable to process password reset request.");
+    } finally {
+      el.forgotSubmitBtn.disabled = false;
+    }
+  }
+
+  async function handleResetSubmit(evt) {
+    evt.preventDefault();
+    showAuthError("");
+
+    const newPassword = el.resetNewPassword.value;
+    const confirmPassword = el.resetConfirmPassword.value;
+    if (newPassword.length < 6) {
+      showAuthError("New password must be at least 6 characters long.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      showAuthError("Passwords do not match. Please re-enter them.");
+      return;
+    }
+
+    el.resetSubmitBtn.disabled = true;
+    try {
+      const res = await apiFetch("/api/auth/reset-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          token: state.resetToken,
+          new_password: newPassword,
+        }),
+      });
+      state.resetToken = "";
+      el.resetNewPassword.value = "";
+      el.resetConfirmPassword.value = "";
+      if (window.location.pathname.startsWith("/reset-password/")) {
+        window.history.replaceState({}, "", "/");
+      }
+      switchAuthMode("login");
+      showToast(res.message || "Password updated. You can now sign in.", "success");
+    } catch (err) {
+      showAuthError(err.message || "Unable to reset password.");
+    } finally {
+      el.resetSubmitBtn.disabled = false;
     }
   }
 
@@ -908,8 +1019,27 @@
   function bindEvents() {
     el.authTabLogin.addEventListener("click", () => switchAuthMode("login"));
     el.authTabRegister.addEventListener("click", () => switchAuthMode("register"));
+    el.forgotPasswordBtn.addEventListener("click", () => {
+      el.forgotResultBox.classList.add("hidden");
+      el.forgotResultBox.innerHTML = "";
+      if (el.loginEmail.value.trim()) {
+        el.forgotEmail.value = el.loginEmail.value.trim();
+      }
+      switchAuthMode("forgot");
+      el.forgotEmail.focus();
+    });
+    el.backToLoginBtn.addEventListener("click", () => switchAuthMode("login"));
+    el.resetBackToLoginBtn.addEventListener("click", () => {
+      state.resetToken = "";
+      if (window.location.pathname.startsWith("/reset-password/")) {
+        window.history.replaceState({}, "", "/");
+      }
+      switchAuthMode("login");
+    });
     el.loginForm.addEventListener("submit", handleLoginSubmit);
     el.registerForm.addEventListener("submit", handleRegisterSubmit);
+    el.forgotPasswordForm.addEventListener("submit", handleForgotSubmit);
+    el.resetPasswordForm.addEventListener("submit", handleResetSubmit);
     el.logoutBtn.addEventListener("click", handleLogout);
     el.openAuthBtn.addEventListener("click", () => {
       switchAuthMode("login");

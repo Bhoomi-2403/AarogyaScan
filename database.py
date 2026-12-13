@@ -155,6 +155,26 @@ def get_user_by_id(user_id: int, db_path: Optional[str] = None) -> Optional[Dict
         return dict(row) if row else None
 
 
+def get_user_auth_by_id(user_id: int, db_path: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """Return user record including password_hash for password-reset token verification."""
+    with db_session(db_path) as conn:
+        row = conn.execute(
+            "SELECT id, full_name, email, password_hash, created_at FROM users WHERE id = ?",
+            (user_id,),
+        ).fetchone()
+        return dict(row) if row else None
+
+
+def update_user_password(user_id: int, password_hash: str, db_path: Optional[str] = None) -> bool:
+    """Update a user's hashed password and return True if a row was updated."""
+    with db_session(db_path) as conn:
+        cursor = conn.execute(
+            "UPDATE users SET password_hash = ? WHERE id = ?",
+            (password_hash, user_id),
+        )
+        return cursor.rowcount > 0
+
+
 # ---------------- Medicine Catalog & Prescription Helpers ----------------
 
 def fetch_all_medicine_info(db_path: Optional[str] = None) -> List[Dict[str, Any]]:

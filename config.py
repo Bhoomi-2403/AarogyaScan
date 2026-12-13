@@ -58,6 +58,15 @@ class Config:
     CONFIDENCE_REVIEW_THRESHOLD = 80
     FUZZY_MATCH_THRESHOLD = 72
 
+    # Optional SMTP email settings for password reset
+    MAIL_SERVER = os.getenv("MAIL_SERVER", "").strip()
+    MAIL_PORT = int(os.getenv("MAIL_PORT", "587") or 587)
+    MAIL_USERNAME = os.getenv("MAIL_USERNAME", "").strip()
+    MAIL_PASSWORD = os.getenv("MAIL_PASSWORD", "").strip()
+    MAIL_DEFAULT_SENDER = os.getenv("MAIL_DEFAULT_SENDER", "").strip()
+    MAIL_USE_TLS = os.getenv("MAIL_USE_TLS", "True").strip().lower() in {"1", "true", "yes", "on"}
+    PASSWORD_RESET_MAX_AGE = int(os.getenv("PASSWORD_RESET_MAX_AGE", "3600") or 3600)
+
     MEDICAL_DISCLAIMER = (
         "Aarogya Scan is strictly an informational digitization aid and may contain OCR or AI errors. "
         "It does not provide medical advice, diagnosis, or treatment. Always verify every medicine, "

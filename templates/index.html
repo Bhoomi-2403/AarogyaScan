@@ -180,8 +180,14 @@
   <!-- Main Workspace -->
   <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-4 space-y-4">
 
-    <!-- AUTH SCREEN (LOGIN / CREATE ACCOUNT) -->
-    <section id="authView" class="no-print py-4">
+    <!-- AUTH SCREEN (LOGIN / CREATE ACCOUNT / PASSWORD RESET) -->
+    <section
+      id="authView"
+      class="no-print py-4"
+      data-reset-token="{{ reset_token | default('', true) }}"
+      data-reset-valid="{{ 'true' if reset_token_valid else 'false' }}"
+      data-reset-error="{{ reset_token_error | default('', true) }}"
+    >
       <div class="max-w-md mx-auto surface-card rounded-2xl overflow-hidden">
         <div class="teal-header-gradient text-white px-6 py-5">
           <h1 class="text-xl font-bold tracking-tight">Welcome to Aarogya Scan</h1>
@@ -191,7 +197,7 @@
         </div>
 
         <!-- Auth Mode Tabs -->
-        <div class="px-6 pt-5">
+        <div id="authTabsWrap" class="px-6 pt-5">
           <div class="grid grid-cols-2 gap-1 bg-[#F4F5F2] p-1 rounded-xl border border-[#DCE2DF]">
             <button
               id="authTabLogin"
@@ -229,9 +235,18 @@
               />
             </div>
             <div>
-              <label for="loginPassword" class="block text-xs font-semibold text-slate-600 uppercase tracking-wide mb-1">
-                Password
-              </label>
+              <div class="flex items-center justify-between mb-1">
+                <label for="loginPassword" class="block text-xs font-semibold text-slate-600 uppercase tracking-wide">
+                  Password
+                </label>
+                <button
+                  id="forgotPasswordBtn"
+                  type="button"
+                  class="text-xs font-semibold text-[#0F766E] hover:underline"
+                >
+                  Forgot password?
+                </button>
+              </div>
               <input
                 id="loginPassword"
                 type="password"
@@ -299,6 +314,96 @@
               class="w-full py-2.5 px-4 rounded-xl text-sm font-bold bg-[#0F766E] text-white hover:bg-[#115E59] shadow-xs transition"
             >
               Create Account &amp; Continue
+            </button>
+          </form>
+
+          <!-- Forgot Password Form -->
+          <form id="forgotPasswordForm" class="hidden space-y-4">
+            <div>
+              <h2 class="text-sm font-bold text-[#0F172A]">Reset your password</h2>
+              <p class="text-xs text-slate-500 mt-0.5">
+                Enter your email address to receive a time-limited password reset link.
+              </p>
+            </div>
+            <div>
+              <label for="forgotEmail" class="block text-xs font-semibold text-slate-600 uppercase tracking-wide mb-1">
+                Email Address
+              </label>
+              <input
+                id="forgotEmail"
+                type="email"
+                required
+                autocomplete="email"
+                placeholder="you@example.com"
+                class="w-full px-3.5 py-2.5 text-sm text-[#0F172A] rounded-xl border border-[#DCE2DF] focus:outline-none focus:ring-2 focus:ring-[#0F766E] focus:border-[#0F766E]"
+              />
+            </div>
+            <div id="forgotResultBox" class="hidden rounded-xl border border-teal-200 bg-teal-50 px-3.5 py-3 text-xs text-[#0F172A] space-y-2"></div>
+            <button
+              id="forgotSubmitBtn"
+              type="submit"
+              class="w-full py-2.5 px-4 rounded-xl text-sm font-bold bg-[#0F766E] text-white hover:bg-[#115E59] shadow-xs transition"
+            >
+              Send Reset Link
+            </button>
+            <button
+              id="backToLoginBtn"
+              type="button"
+              class="w-full py-2 px-4 rounded-xl text-xs font-semibold text-slate-600 hover:text-[#0F172A] border border-[#DCE2DF] bg-white transition"
+            >
+              Back to Sign In
+            </button>
+          </form>
+
+          <!-- Set New Password Form -->
+          <form id="resetPasswordForm" class="hidden space-y-4">
+            <div>
+              <h2 class="text-sm font-bold text-[#0F172A]">Choose a new password</h2>
+              <p class="text-xs text-slate-500 mt-0.5">
+                Enter your new password below (minimum 6 characters).
+              </p>
+            </div>
+            <div>
+              <label for="resetNewPassword" class="block text-xs font-semibold text-slate-600 uppercase tracking-wide mb-1">
+                New Password
+              </label>
+              <input
+                id="resetNewPassword"
+                type="password"
+                required
+                minlength="6"
+                autocomplete="new-password"
+                placeholder="Enter new password"
+                class="w-full px-3.5 py-2.5 text-sm text-[#0F172A] rounded-xl border border-[#DCE2DF] focus:outline-none focus:ring-2 focus:ring-[#0F766E] focus:border-[#0F766E]"
+              />
+            </div>
+            <div>
+              <label for="resetConfirmPassword" class="block text-xs font-semibold text-slate-600 uppercase tracking-wide mb-1">
+                Confirm New Password
+              </label>
+              <input
+                id="resetConfirmPassword"
+                type="password"
+                required
+                minlength="6"
+                autocomplete="new-password"
+                placeholder="Re-enter new password"
+                class="w-full px-3.5 py-2.5 text-sm text-[#0F172A] rounded-xl border border-[#DCE2DF] focus:outline-none focus:ring-2 focus:ring-[#0F766E] focus:border-[#0F766E]"
+              />
+            </div>
+            <button
+              id="resetSubmitBtn"
+              type="submit"
+              class="w-full py-2.5 px-4 rounded-xl text-sm font-bold bg-[#0F766E] text-white hover:bg-[#115E59] shadow-xs transition"
+            >
+              Update Password
+            </button>
+            <button
+              id="resetBackToLoginBtn"
+              type="button"
+              class="w-full py-2 px-4 rounded-xl text-xs font-semibold text-slate-600 hover:text-[#0F172A] border border-[#DCE2DF] bg-white transition"
+            >
+              Back to Sign In
             </button>
           </form>
         </div>
